@@ -102,8 +102,9 @@ const songApp = (() => {
   }
 
   // ---------- falling notes ----------
-  // A canvas above the keyboard (same width, inside #song-kbd-wrap so they scroll together). Notes fall towards the
-  // keys and reach them at their start time. Two bars are visible.
+  // A canvas above the keyboard (inside #song-kbd-wrap so they scroll together; by default the keys' width, else its
+  // own: the notes are drawn over its width, at the keys' positions scaled to it). Notes fall towards the keys and
+  // reach them at their start time. Two bars are visible.
   const roll = $('song-roll');
   const rctx = roll.getContext('2d');
   let rollColors = null;
@@ -114,62 +115,102 @@ const songApp = (() => {
     rollColors = { rh: v('--key-tgt'), lh: v('--glow-2'), ok: v('--ok'), bad: v('--bad'), ink: v('--ink'), muted: v('--muted'), line: v('--line'), lineStrong: v('--line-strong'), bg: v('--bg'), accent: v('--accent'), accentInk: v('--accent-ink') };
   }
 
+  // Sizes (desktop): the falling notes and the keys each have their own width and height, set by dragging their edges
+  // (left / right: wider, both sides move so it stays centred; the notes' top edge and the keys' bottom edge: taller).
+  // Double-click an edge to reset. Keys width null = fit the column; notes width null = the keys' width (lined up
+  // with them); h = height factor. Saved as songs-kbd-layout. On phones / touch both just fill the column.
+  const kbdFrame = $('song-kbd-frame'), kbdWrap = $('song-kbd-wrap');
+  const kbdLayout = { roll: { w: null, h: 1 }, keys: { w: null, h: 1 } };
+  try {
+    const saved = JSON.parse(localStorage.getItem('songs-kbd-layout'));
+    if (saved) { Object.assign(kbdLayout.roll, saved.roll); Object.assign(kbdLayout.keys, saved.keys); }
+    else { // the old shared size (songs-kbd-size): the keys' width, and both heights
+      const old = JSON.parse(localStorage.getItem('songs-kbd-size'));
+      if (old) { kbdLayout.keys.w = old.w ?? null; kbdLayout.roll.h = kbdLayout.keys.h = old.h ?? 1; }
+    }
+  } catch { /* ignore */ }
+  const saveKbdLayout = () => { try { localStorage.setItem('songs-kbd-layout', JSON.stringify(kbdLayout)); } catch { /* ignore */ } };
+  const freeLayout = () => !matchMedia('(max-width: 640px), (pointer: coarse)').matches;
+  const maxW = () => window.innerWidth - 34; // (the frame: 100vw - 32px, with the 2px of padding)
+  const rollWidth = () => freeLayout() && kbdLayout.roll.w ? Math.min(maxW(), kbdLayout.roll.w) : kbd.offsetWidth;
+
   function sizeRoll() {
+    const free = freeLayout();
+    kbdFrame.classList.toggle('free', free);
+    if (free) {
+      const col = kbdFrame.parentElement, cs = getComputedStyle(col);
+      const colW = col.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const kw = Math.min(maxW(), kbdLayout.keys.w || colW);
+      kbd.style.width = kw + 'px';
+      kbdFrame.style.setProperty('--song-kbd-w', Math.max(kw, rollWidth(), Math.min(colW, maxW())) + 2 + 'px'); // + the wrap's padding
+      kbdFrame.style.setProperty('--song-roll-h', kbdLayout.roll.h);
+      kbdFrame.style.setProperty('--song-keys-h', kbdLayout.keys.h);
+    } else {
+      kbd.style.width = '';
+      ['--song-kbd-w', '--song-roll-h', '--song-keys-h'].forEach(v => kbdFrame.style.removeProperty(v));
+    }
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = kbd.offsetWidth, h = roll.offsetHeight;
+    const w = rollWidth(), h = roll.offsetHeight;
     roll.style.width = w + 'px';
     if (roll.width !== Math.round(w * dpr) || roll.height !== Math.round(h * dpr)) {
       roll.width = Math.round(w * dpr); roll.height = Math.round(h * dpr);
     }
     rctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    placeHandles();
   }
   window.addEventListener('resize', () => { sizeRoll(); drawRoll(); });
 
-  // Resizing (desktop): drag the left / right edge of the notes + keys to make them wider (both sides move, so it
-  // stays centred), the bottom edge to make them taller. Double-click an edge to reset. Saved as songs-kbd-size.
-  const kbdFrame = $('song-kbd-frame');
-  let kbdSize = { w: null, h: 1 }; // w in px (null = fit the column), h = height factor
-  function setKbdSizeVars() {
-    if (kbdSize.w) kbdFrame.style.setProperty('--song-kbd-w', kbdSize.w + 'px'); else kbdFrame.style.removeProperty('--song-kbd-w');
-    kbdFrame.style.setProperty('--song-kbd-h', kbdSize.h);
+  // The grab zones sit on the edges of their part (40px wide, 12px outside the outline and 28px inside it), only
+  // where the part shows inside the scrolling wrap.
+  const handles = [...kbdFrame.querySelectorAll('.song-resize')];
+  function placeHandles() {
+    if (!kbdFrame.classList.contains('free')) return;
+    const fr = kbdFrame.getBoundingClientRect(), wr = kbdWrap.getBoundingClientRect();
+    handles.forEach(hd => {
+      const r = (hd.dataset.part === 'roll' ? roll : kbd).getBoundingClientRect();
+      const l = Math.max(r.left, wr.left) - fr.left, rt = Math.min(r.right, wr.right) - fr.left, t = r.top - fr.top, b = r.bottom - fr.top;
+      const box = hd.dataset.edge === 'left' ? [l - 12, t, 40, b - t] : hd.dataset.edge === 'right' ? [rt - 28, t, 40, b - t]
+        : hd.dataset.edge === 'top' ? [l + 28, t - 12, rt - l - 56, 40] : [l + 28, b - 28, rt - l - 56, 40];
+      ['left', 'top', 'width', 'height'].forEach((k, i) => { hd.style[k] = (i > 1 ? Math.max(0, box[i]) : box[i]) + 'px'; });
+    });
   }
-  const saveKbdSize = () => { try { localStorage.setItem('songs-kbd-size', JSON.stringify(kbdSize)); } catch { /* ignore */ } };
-  try { Object.assign(kbdSize, JSON.parse(localStorage.getItem('songs-kbd-size')) || {}); } catch { /* ignore */ }
-  setKbdSizeVars();
-  kbdFrame.querySelectorAll('.song-resize').forEach(handle => {
-    const edge = handle.dataset.edge;
+  kbdWrap.addEventListener('scroll', placeHandles);
+
+  handles.forEach(handle => {
+    const edge = handle.dataset.edge, part = handle.dataset.part, size = kbdLayout[part];
+    const el = part === 'roll' ? roll : kbd, baseH = part === 'roll' ? 280 : 140;
+    const [minH, maxH] = part === 'roll' ? [0.4, 3] : [0.5, 2.5];
     handle.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
       e.preventDefault();
       handle.setPointerCapture(e.pointerId);
       handle.classList.add('dragging'); document.body.classList.add('song-resizing');
-      const startX = e.clientX, startY = e.clientY;
-      const startW = kbdFrame.offsetWidth, startH = kbdSize.h, baseH = roll.offsetHeight + kbd.offsetHeight;
+      const startX = e.clientX, startY = e.clientY, startW = el.offsetWidth, startH = el.offsetHeight;
       const move = ev => {
         if (edge === 'top' || edge === 'bottom') {
           const dy = (ev.clientY - startY) * (edge === 'top' ? -1 : 1);
-          kbdSize.h = Math.min(2.5, Math.max(0.6, startH * (baseH + dy) / baseH));
+          size.h = Math.min(maxH, Math.max(minH, (startH + dy) / baseH));
         } else {
           const dx = (ev.clientX - startX) * (edge === 'left' ? -1 : 1);
-          kbdSize.w = Math.round(Math.min(window.innerWidth - 32, Math.max(320, startW + dx * 2))); // both sides move
+          size.w = Math.round(Math.min(maxW(), Math.max(320, startW + dx * 2))); // both sides move
         }
         const oldH = kbdFrame.offsetHeight;
-        setKbdSizeVars(); sizeRoll(); drawRoll();
+        sizeRoll(); drawRoll();
         // the frame grows downwards; from the top, scroll with it so the top edge follows the pointer instead
-        if (edge === 'top') window.scrollBy(0, kbdFrame.offsetHeight - oldH);
+        if (edge === 'top') { window.scrollBy(0, kbdFrame.offsetHeight - oldH); placeHandles(); }
       };
       const up = () => {
         handle.removeEventListener('pointermove', move);
         handle.classList.remove('dragging'); document.body.classList.remove('song-resizing');
-        saveKbdSize();
+        saveKbdLayout();
       };
       handle.addEventListener('pointermove', move);
       handle.addEventListener('pointerup', up, { once: true });
       handle.addEventListener('pointercancel', up, { once: true });
     });
     handle.addEventListener('dblclick', () => {
-      if (edge === 'top' || edge === 'bottom') kbdSize.h = 1; else kbdSize.w = null;
-      setKbdSizeVars(); sizeRoll(); drawRoll(); saveKbdSize();
+      if (edge === 'top' || edge === 'bottom') size.h = 1; else size.w = null;
+      sizeRoll(); drawRoll(); saveKbdLayout();
     });
   });
 
@@ -243,7 +284,7 @@ const songApp = (() => {
   function drawRoll() {
     if (!P.song || roll.offsetParent === null) return;
     readRollColors();
-    const W = kbd.offsetWidth, H = roll.offsetHeight;
+    const W = rollWidth(), H = roll.offsetHeight;
     if (Math.abs(parseFloat(roll.style.width) - W) > 0.5) sizeRoll();
     const song = P.song, beat = P.beat + viewOffset();
     const span = song.barLen * 2;            // beats visible
@@ -764,7 +805,7 @@ const songApp = (() => {
         if (said === 'retry') { backToLoopStart(); return; }
         const from = P.beat;
         seek(P.loop.start); skipEmptyBars(); startTake(); // every pass is a take of its own
-        if (P.guide) startGlide(from);
+        startGlide(from); // the falling notes glide back to the start of the loop
         if (!follows()) startCountIn();
       }
       else finishSong();

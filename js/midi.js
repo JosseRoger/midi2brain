@@ -49,7 +49,7 @@ function updateMidiState(midiAccess) {
   }
 }
 
-// ---------- start / restart button (Songs tab): a key or controller button that starts and restarts the song ----------
+// ---------- start / restart button (Settings → MIDI controls, used in the Songs tab): a key or controller button that starts and restarts the song ----------
 // Set: the next key / button pressed becomes it. In the Songs practice view it is not played as a note: it calls
 // songApp.startRestart() (js/songs.js). Saved as `song-midi-button` ({ type: 'note' | 'cc', num }).
 let songMidiBtn = null, songMidiLearn = false;

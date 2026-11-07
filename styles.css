@@ -665,9 +665,10 @@ body.playable-kbd #kbd { height: 190px !important; }
 /* Settings → MIDI controls (js/midi.js) */
 .midi-learn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .midi-learn-label { font-size: .72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-#midi-volume-name { flex: 1; font-size: .88rem; font-weight: 600; }
-#midi-volume-learn[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; }
+#midi-volume-name, #song-midi-btn-name { flex: 1; font-size: .88rem; font-weight: 600; }
+#midi-volume-learn[aria-pressed="true"], #song-midi-btn-learn[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; }
 #sec-midi-controls .bar-note { margin: 6px 0 0; }
+#sec-midi-controls .bar-note + .midi-learn-row { margin-top: 14px; }
 
 /* Animated theory loops (theory.js) */
 .theory-loop { margin: 4px 0 6px; max-width: 420px; }

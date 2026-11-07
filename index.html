@@ -62,9 +62,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700;12..96,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./styles.css?v=78">
+<link rel="stylesheet" href="./styles.css?v=79">
 <link rel="stylesheet" href="./theme.css?v=37">
-<link rel="stylesheet" href="./songs.css?v=11">
+<link rel="stylesheet" href="./songs.css?v=13">
 <link rel="stylesheet" href="./routine.css?v=2">
 <script>/* the remembered palette (else Ember), set before first paint (menu logic: js/core.js) */
 (function () {
@@ -139,7 +139,7 @@
       <div class="synth-buttons"><button type="button" class="action-btn" id="bg-random">Randomise</button><button type="button" class="action-btn" id="bg-reset">Reset</button></div>
     </div>
   </div>
-  <!-- a MIDI slider / knob that sets the volume (js/midi.js) -->
+  <!-- a MIDI slider / knob that sets the volume, and a key / button that starts and restarts the song (js/midi.js) -->
   <div class="section" id="sec-midi-controls">
     <div class="section-head"><span>MIDI controls</span></div>
     <div class="midi-learn-row">
@@ -148,6 +148,12 @@
       <div class="synth-buttons"><button type="button" class="action-btn" id="midi-volume-learn" aria-pressed="false">Set</button><button type="button" class="action-btn" id="midi-volume-clear">Clear</button></div>
     </div>
     <p class="bar-note">Press Set, then turn a slider or knob on your MIDI device: it moves the Volume slider.</p>
+    <div class="midi-learn-row">
+      <span class="midi-learn-label">Song start / restart</span>
+      <span id="song-midi-btn-name">None</span>
+      <div class="synth-buttons"><button type="button" class="action-btn" id="song-midi-btn-learn" aria-pressed="false">Set</button><button type="button" class="action-btn" id="song-midi-btn-clear">Clear</button></div>
+    </div>
+    <p class="bar-note">Press Set, then a key or button on your MIDI device. In the Songs tab: stopped, it starts the song; playing, it goes back to the start. Either way the falling notes come into view.</p>
   </div>
 </div>
 
@@ -473,11 +479,13 @@
         <canvas id="song-roll" aria-hidden="true"></canvas>
         <div id="song-kbd"></div>
       </div>
-      <!-- desktop: drag an edge to resize (js/songs.js), double-click to reset -->
-      <div class="song-resize" data-edge="left" title="Drag to resize · double-click to reset" aria-hidden="true"></div>
-      <div class="song-resize" data-edge="right" title="Drag to resize · double-click to reset" aria-hidden="true"></div>
-      <div class="song-resize" data-edge="top" title="Drag to resize · double-click to reset" aria-hidden="true"></div>
-      <div class="song-resize" data-edge="bottom" title="Drag to resize · double-click to reset" aria-hidden="true"></div>
+      <!-- desktop: drag an edge to resize the falling notes or the keys, each on its own (js/songs.js), double-click to reset -->
+      <div class="song-resize" data-part="roll" data-edge="left" title="Falling notes: drag to resize · double-click to reset" aria-hidden="true"></div>
+      <div class="song-resize" data-part="roll" data-edge="right" title="Falling notes: drag to resize · double-click to reset" aria-hidden="true"></div>
+      <div class="song-resize" data-part="roll" data-edge="top" title="Falling notes: drag to resize · double-click to reset" aria-hidden="true"></div>
+      <div class="song-resize" data-part="keys" data-edge="left" title="Keys: drag to resize · double-click to reset" aria-hidden="true"></div>
+      <div class="song-resize" data-part="keys" data-edge="right" title="Keys: drag to resize · double-click to reset" aria-hidden="true"></div>
+      <div class="song-resize" data-part="keys" data-edge="bottom" title="Keys: drag to resize · double-click to reset" aria-hidden="true"></div>
     </div>
 
     <!-- 4. options -->
@@ -508,16 +516,6 @@
         <label class="toggle-label-row" title="Turn off if your keyboard makes its own sound"><span class="toggle-switch"><input type="checkbox" id="song-opt-own-keys" checked><span class="toggle-slider"></span></span> Sound on my keys</label>
         <label class="toggle-label-row"><span class="toggle-switch"><input type="checkbox" id="song-opt-metronome"><span class="toggle-slider"></span></span> Metronome</label>
       </div>
-    </div>
-
-    <!-- a MIDI key / controller button that starts and restarts the song (js/midi.js) -->
-    <div class="song-opt-card" id="song-midi-btn">
-      <div class="song-midi-row">
-        <span class="song-field-label">Start / restart button</span>
-        <span id="song-midi-btn-name">None</span>
-        <div class="synth-buttons"><button type="button" class="action-btn" id="song-midi-btn-learn" aria-pressed="false">Set</button><button type="button" class="action-btn" id="song-midi-btn-clear">Clear</button></div>
-      </div>
-      <p class="bar-note">Press Set, then a key or button on your MIDI device. Stopped, it starts the song; playing, it goes back to the start. Either way the falling notes come into view.</p>
     </div>
 
     <!-- 5. where in the song: sections, loop, bars -->
@@ -766,14 +764,14 @@
 <!-- Load order matters: files share top-level variables; see CLAUDE.md -->
 <script defer src="./js/ambient.js?v=33"></script>
 <script defer src="./js/core.js?v=80"></script>
-<script defer src="./js/audio.js?v=99"></script>
+<script defer src="./js/audio.js?v=101"></script>
 <script defer src="./js/info.js?v=74"></script>
 <script defer src="./js/chords.js?v=75"></script>
 <script defer src="./js/octave.js?v=73"></script>
-<script defer src="./js/trainer.js?v=83"></script>
+<script defer src="./js/trainer.js?v=84"></script>
 <script defer src="./js/mic.js?v=74"></script>
 <script defer src="./js/keyboard.js?v=77"></script>
-<script defer src="./js/scales.js?v=76"></script>
+<script defer src="./js/scales.js?v=77"></script>
 <script defer src="./js/detector.js?v=74"></script>
 <script defer src="./js/theory.js?v=73"></script>
 <script defer src="./js/contact.js?v=72"></script>
@@ -787,10 +785,10 @@
 <script defer src="./songs/happy-farmer.js?v=1"></script>
 <script defer src="./songs/moonlight-sonata.js?v=1"></script>
 <script defer src="./songs/clair-de-lune.js?v=1"></script>
-<script defer src="./js/songs.js?v=37"></script>
-<script defer src="./js/routine.js?v=22"></script>
+<script defer src="./js/songs.js?v=39"></script>
+<script defer src="./js/routine.js?v=23"></script>
 <script defer src="./js/tabs.js?v=78"></script>
-<script defer src="./js/midi.js?v=77"></script>
+<script defer src="./js/midi.js?v=78"></script>
 <script defer src="./js/settings.js?v=3"></script>
 <script defer src="./js/main.js?v=73"></script>
 </body>

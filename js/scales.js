@@ -372,7 +372,8 @@ function scaleNoteOn(n) {
 
   if (hands.both) {
     const expectedSet = new Set([expectedLH, expectedRH]);
-    const strayNote = [...held].find(x => !expectedSet.has(x));
+    const lastStep = new Set(sPlayed.slice(-2)); // the step before may still be held (legato)
+    const strayNote = [...held].find(x => !expectedSet.has(x) && !lastStep.has(x));
     if (strayNote !== undefined) { scaleMiss(strayNote, [expectedLH, expectedRH]); return; }
 
     if (held.has(expectedLH) && held.has(expectedRH)) {

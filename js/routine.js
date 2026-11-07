@@ -39,6 +39,7 @@ const routineApp = (() => {
   const LEVEL_COVER = 0.5;     // …over at least half the song
   const SPEED_STEP = 0.05;
   const SPEED_MIN = 0.5;        // the slowest the routine ever asks for (a failed pass never slows you below it)
+  const LADDER_MIN_BARS = 3;    // a part shorter than this gets no tempo ladder
   const FAIL_LIMIT = 3;         // failed passes in a row on a part: set it aside, on to the next (back next session)
   const OVERTIME = 60;         // seconds a warm-up block may run over before it moves on by itself
   const CONTEXT_MAX_PASSES = 3;
@@ -540,8 +541,9 @@ const routineApp = (() => {
   function makeChunk(b, from, to, weak) {
     const { level, song } = b.item, m = songApp.routine.mastery(song);
     const stages = [];
-    // still learning the notes of the song (b.notesPhase): no tempo ladder, hands together instead
-    const ladder = !b.notesPhase;
+    // still learning the notes of the song (b.notesPhase): no tempo ladder, hands together instead; a part of 1 or 2
+    // bars gets no ladder either (too short to say much about the tempo), it goes on to in context
+    const ladder = !b.notesPhase && to - from + 1 >= LADDER_MIN_BARS;
     if (level === 'new') {
       if (avg(m.rh, from, to) < LEVEL_PROGRESS) stages.push({ hands: 'rh', pmode: 'wait', name: 'right hand alone' });
       if (avg(m.lh, from, to) < LEVEL_PROGRESS) stages.push({ hands: 'lh', pmode: 'wait', name: 'left hand alone' });
@@ -1265,7 +1267,7 @@ const routineApp = (() => {
       const bars = it.range.whole ? 'the whole song' : `bars ${it.range.from}–${it.range.to}`;
       const later = ` (tempo once you play the whole song right: ${notesShare(it.song)} of its bars so far)`;
       const how = it.level === 'new'
-        ? `${bars}, two bars at a time: each hand alone, then together, at ${pct(it.speed)}${it.notes ? later : ', then a tempo ladder'}`
+        ? `${bars}, two bars at a time: each hand alone, then together, at ${pct(it.speed)}${it.notes ? later : `, then a tempo ladder (parts of ${LADDER_MIN_BARS}+ bars)`}`
         : `run ${bars} at ${pct(it.speed)}, fix the ${prof.chunks} weakest spots${prof.isolate ? ' (a weak hand alone first)' : ''}${it.notes ? ', notes only' + later : `, tempo ladder to ${pct(it.goal)}`}${prof.finalRun ? ', final run' : ''}`;
       rows.push([`${it.song.title} · ${LEVEL_TEXT[it.level][0]}`, min(it.budget), how]);
     });

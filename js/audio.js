@@ -5,6 +5,7 @@ let reverbNode = null;
 let dryGainNode = null;
 let wetGainNode = null;
 let masterGainNode = null;
+let pianoDryNode = null, pianoWetNode = null; // the sampled piano's own dry level and reverb send (Piano popup → Reverb)
 let masterLimiterNode = null;
 const activeVoices = new Map();
 
@@ -33,9 +34,14 @@ function initAudio() {
       }
       reverbNode.buffer = impulse;
 
+      // Reverb sends: everything else through the Reverb switch's dry / wet pair (wetGainNode feeds the reverb), the
+      // sampled piano through its own pair, set by the Piano popup's Reverb slider.
+      pianoDryNode = audioCtx.createGain(); pianoWetNode = audioCtx.createGain();
       dryGainNode.connect(masterGainNode);
-      reverbNode.connect(wetGainNode);
-      wetGainNode.connect(masterGainNode);
+      wetGainNode.connect(reverbNode);
+      pianoDryNode.connect(masterGainNode);
+      pianoWetNode.connect(reverbNode);
+      reverbNode.connect(masterGainNode);
       // No clipping at any volume: a limiter (the compressor, hard and fast), then a soft clipper for the attacks
       // it lets through, which can never go past full scale.
       const clipIn = audioCtx.createGain(), clipper = audioCtx.createWaveShaper();
@@ -53,6 +59,7 @@ function initAudio() {
       masterLimiterNode.release.setValueAtTime(0.2, audioCtx.currentTime);
 
       updateReverbMix();
+      updatePianoReverb();
     }
   }
   if (audioCtx && audioCtx.state === 'suspended') {
@@ -73,7 +80,17 @@ function softClipCurve() {
   return curve;
 }
 
-function updateReverbMix() {
+// The sampled piano's reverb (Piano popup → Reverb, pianoSettings().reverb 0..1): ½ = as the Reverb switch on.
+function updatePianoReverb() {
+  if (!pianoDryNode || !audioCtx) return;
+  const r = pianoSettings().reverb, now = audioCtx.currentTime;
+  pianoDryNode.gain.setTargetAtTime(0.9 - 0.4 * r, now, 0.02);
+  pianoWetNode.gain.setTargetAtTime(0.6 * r, now, 0.02);
+}
+function routePiano(node) {
+  if (pianoDryNode) { node.connect(pianoDryNode); node.connect(pianoWetNode); } else routeAudio(node);
+}
+function updateReverbMix() { // the Reverb switch: everything but the sampled piano
   if (!dryGainNode || !wetGainNode || !audioCtx) return;
   const isReverbOn = $('opt-reverb').checked;
   const now = audioCtx.currentTime;
@@ -251,9 +268,9 @@ addEventListener('popstate', () => { if (appReady && !(history.state && history.
 $('opt-show').addEventListener('change', () => { drawTarget(); });
 
 function routeAudio(node) {
-  if (dryGainNode && reverbNode) {
+  if (dryGainNode && wetGainNode) {
     node.connect(dryGainNode);
-    node.connect(reverbNode);
+    node.connect(wetGainNode);
   } else if (audioCtx) {
     node.connect(audioCtx.destination);
   }
@@ -653,9 +670,9 @@ function startSynthNote(noteNum, freq, now, velocity = null, key = noteNum) {
 // 2 layers, 6 s (~40 MB). Each saved apart (piano-settings-full / -light). A change reloads the recordings, the old
 // ones playing until the new ones are in.
 // The layers keep their recorded levels (soft ones are quieter). Each note plays the nearest recording (re-pitched by
-// at most a semitone) blended from the two active layers around its velocity (so the tone brightens smoothly as you
-// play harder, not in steps); below the softest / above the hardest the velocity shades that layer's loudness a
-// little; while loading, the nearest layer already in. Same voice map, so stopPianoNote(key) ends it.
+// at most a semitone) in the active layer nearest its velocity, or the nearest layer already loaded; within a layer
+// the velocity shades the loudness a little. Not blended from two layers: two recordings of the same string don't
+// line up in phase, so mixing them sounds hollow, like a tin can. Same voice map, so stopPianoNote(key) ends it.
 // Letting go: the note dies away as damped strings do, slower in the bass (pianoRelease; no dampers above F#6), and the
 // key's release noise plays softly (the damper landing, Salamander's rel1..rel88 as samples/piano/rel<midi>.mp3,
 // playPianoRelease; Piano popup → Key release, keyNoise), not when the key is struck again (stopPianoNote again).
@@ -664,7 +681,7 @@ const PIANO_LAYERS = [{ file: 'v4', at: 0.23 }, { file: 'v8', at: 0.48 }, { file
 const PIANO_LAYER_SETS = { 4: [0, 1, 2, 3], 2: [1, 3], 1: [2] };
 const PIANO_DEFAULT_VEL = 0.7; // mouse, computer keys, mic: no velocity
 const PIANO_RATE = 32000, PIANO_FADE = 1.5;
-const PIANO_DEFAULTS = { full: { stereo: true, layers: 4, length: 10, keyNoise: true }, light: { stereo: false, layers: 2, length: 6, keyNoise: true } };
+const PIANO_DEFAULTS = { full: { stereo: true, layers: 4, length: 10, keyNoise: true, reverb: 0.5 }, light: { stereo: false, layers: 2, length: 6, keyNoise: true, reverb: 0.5 } };
 const pianoProfile = () => LITE || IS_TOUCH ? 'light' : 'full'; // LITE is set (start screen) before the samples load
 function pianoSettings() {
   const p = pianoProfile();
@@ -747,20 +764,13 @@ function reloadPianoSamples() { // after a settings change (only if the recordin
 function startSampledPiano(noteNum, now, velocity = null, key = noteNum) {
   const nearest = Math.max(21, Math.min(108, 21 + Math.round((noteNum - 21) / 3) * 3));
   const v = Math.max(0.05, Math.min(1, velocity == null ? PIANO_DEFAULT_VEL : velocity));
-  const set = PIANO_LAYER_SETS[pianoSettings().layers] || PIANO_LAYER_SETS[4];
-  const below = [...set].reverse().find(i => PIANO_LAYERS[i].at <= v), above = set.find(i => PIANO_LAYERS[i].at >= v);
+  const want = pianoLayerFor(v);
   let parts = []; // [buffer, gain]
-  for (const map of [pianoSamples, pianoSamplesPrev]) { // the new recordings first
+  for (const map of [pianoSamples, pianoSamplesPrev]) { // nearest loaded layer, the new recordings first
     const layers = (map && map.get(nearest)) || [];
-    if (below != null && above != null && layers[below] && layers[above]) { // between two layers: blend them
-      const w = above === below ? 1 : (v - PIANO_LAYERS[below].at) / (PIANO_LAYERS[above].at - PIANO_LAYERS[below].at);
-      parts = [[layers[below], 0.75 * (1 - w)], [layers[above], 0.75 * w]].filter(([, g]) => g > 0.01);
-    } else { // past either end, or still loading: the loaded layer nearest the velocity, its level shaded
-      const want = pianoLayerFor(v, set);
-      for (let d = 0; d < PIANO_LAYERS.length && !parts.length; d++) {
-        const used = layers[want + d] ? want + d : layers[want - d] ? want - d : -1;
-        if (used >= 0) parts = [[layers[used], 0.75 * Math.pow(v / PIANO_LAYERS[used].at, 0.6)]];
-      }
+    for (let d = 0; d < PIANO_LAYERS.length && !parts.length; d++) {
+      const used = layers[want + d] ? want + d : layers[want - d] ? want - d : -1;
+      if (used >= 0) parts = [[layers[used], 0.75 * Math.pow(v / PIANO_LAYERS[used].at, 0.6)]]; // the layer has its own level: only shade it
     }
     if (parts.length) break;
   }
@@ -780,7 +790,7 @@ function startSampledPiano(noteNum, now, velocity = null, key = noteNum) {
     src.start(now);
     return src;
   });
-  routeAudio(out);
+  routePiano(out);
   activeVoices.set(key, { osc: srcs[0], oscs: srcs, gain: out, release: pianoRelease(noteNum), damper: noteNum <= 90 ? noteNum : null, vel: v });
 }
 function playPianoRelease(midi, v, now) { // the damper landing on the strings as the key comes up
@@ -790,7 +800,7 @@ function playPianoRelease(midi, v, now) { // the damper landing on the strings a
   src.buffer = buf;
   level.gain.value = 0.75 * PIANO_RELEASE_VOL * Math.pow(v, 0.8);
   src.connect(level);
-  routeAudio(level);
+  routePiano(level);
   src.start(now);
 }
 
@@ -950,6 +960,11 @@ function playPianoRelease(midi, v, now) { // the damper landing on the strings a
   keyNoise.title = 'The soft sound of the damper landing on the strings when you let go of a key';
   const keyNoiseInput = keyNoise.querySelector('input');
   keyNoiseInput.addEventListener('change', () => setPianoSettings({ keyNoise: keyNoiseInput.checked }, false));
+  const reverbRow = document.createElement('label');
+  reverbRow.className = 'synth-row'; reverbRow.title = 'How much of the room you hear around the piano. The Reverb switch next to Sound is for the synth';
+  reverbRow.innerHTML = '<span>Reverb</span><input type="range" min="0" max="1" step="0.01">';
+  const reverbInput = reverbRow.querySelector('input');
+  reverbInput.addEventListener('input', () => { setPianoSettings({ reverb: +reverbInput.value }, false); initAudio(); updatePianoReverb(); });
   const choiceRow = (text, key, options, tip) => { // a label + segmented buttons, like the synth's wave picker
     const r = document.createElement('div');
     r.className = 'synth-row'; r.title = tip;
@@ -977,15 +992,16 @@ function playPianoRelease(midi, v, now) { // the damper landing on the strings a
   pReset.title = LITE || IS_TOUCH ? 'Back to the light defaults' : 'Back to the defaults';
   pReset.addEventListener('click', () => {
     try { localStorage.removeItem('piano-settings-' + pianoProfile()); } catch { /* ignore */ }
-    reloadPianoSamples(); refreshPiano();
+    reloadPianoSamples(); refreshPiano(); updatePianoReverb();
   });
   pButtons.appendChild(pReset);
-  pItems.append(stereo, keyNoise, layersRow, lengthRow, mem, pButtons);
+  pItems.append(stereo, keyNoise, reverbRow, layersRow, lengthRow, mem, pButtons);
   document.body.appendChild(pItems);
   function refreshPiano() { // the controls show the settings of this version (full desktop / light or touch)
     const s = pianoSettings();
     stereoInput.checked = s.stereo;
     keyNoiseInput.checked = s.keyNoise;
+    reverbInput.value = s.reverb;
     [layersRow, lengthRow].forEach(r => r.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.value === s[r.dataset.key]))));
     mem.textContent = `≈ ${pianoMemoryMB(s)} MB of memory` + (pianoProfile() === 'light' ? ' (light / mobile settings)' : '');
   }

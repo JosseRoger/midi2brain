@@ -185,7 +185,7 @@ function nextChord() {
 let lockedAt = 0, advanceTimer = null;
 function tryAdvance() {
   if (!locked || held.size > 0) return;
-  if (smartPracticeComplete) return;
+  if (smartPracticeComplete && mode !== 'scales') return; // the chords' "congratulations" screen
   const wait = Math.max(0, 350 - (Date.now() - lockedAt));
   clearTimeout(advanceTimer);
   advanceTimer = setTimeout(() => {
