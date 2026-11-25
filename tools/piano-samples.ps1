@@ -2,7 +2,7 @@
 # cut to at most -seconds (at an MP3 frame boundary, so no re-encoding; the app fades the cut out).
 # Source: the full-length MP3s from Tone.js's Piano (https://github.com/tambien/Piano), Salamander V3 by Alexander Holm, CC-BY 3.0.
 # -release: instead, the key-release noises (the damper landing), rel1..rel88 = A0..C8, saved as rel<midi>.mp3 (~0.9 MB).
-param([int[]]$layers = @(4, 8, 12, 16), [double]$seconds = 10, [string]$outDir = "$PSScriptRoot\..\samples\piano", [switch]$release)
+param([int[]]$layers = @(2, 4, 6, 8, 10, 12, 14, 16), [double]$seconds = 10, [string]$outDir = "$PSScriptRoot\..\samples\piano", [switch]$release)
 
 if ($release) {
   New-Item -ItemType Directory -Force $outDir | Out-Null

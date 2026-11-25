@@ -57,6 +57,7 @@ function initAudio() {
       masterLimiterNode.ratio.setValueAtTime(20, audioCtx.currentTime);
       masterLimiterNode.attack.setValueAtTime(0.002, audioCtx.currentTime);
       masterLimiterNode.release.setValueAtTime(0.2, audioCtx.currentTime);
+      useFastLimiter(clipIn);
 
       updateReverbMix();
       updatePianoReverb();
@@ -65,6 +66,37 @@ function initAudio() {
   if (audioCtx && audioCtx.state === 'suspended') {
     audioCtx.resume();
   }
+}
+
+// The browser's compressor looks 6 ms ahead, so every note sounded 6 ms late. Where AudioWorklet works (https,
+// localhost; not a file opened directly) the same limiter without the look-ahead takes its place once loaded:
+// the same level curve and make-up gain, 200 ms release, but an instant attack (with no look-ahead, a 2 ms attack let
+// loud chord attacks through to the clipper). The compressor stays fed (not heard), as masterLimiterNode, for the background's level meter (ambient.js).
+const FAST_LIMITER = `registerProcessor('fast-limiter', class extends AudioWorkletProcessor {
+  constructor() { super(); this.env = 0; this.atk = 1; this.rel = 1 - Math.exp(-1 / (0.2 * sampleRate)); }
+  process([input], [output]) {
+    // the compressor's curve as measured: straight to -8 dB, above it the level bends to at most ~2.6 dB more; and
+    // its make-up gain (+3.45 dB), so the volume stays as it was
+    const n = output[0].length, thr = -8, k = 2.6, makeup = 1.487;
+    for (let i = 0; i < n; i++) {
+      let peak = 0;
+      for (const ch of input) peak = Math.max(peak, Math.abs(ch[i]));
+      this.env += (peak - this.env) * (peak > this.env ? this.atk : this.rel);
+      const over = 20 * Math.log10(this.env + 1e-9) - thr;
+      const g = makeup * (over > 0 ? Math.pow(10, (k * (1 - Math.exp(-over / k)) - over) / 20) : 1);
+      for (let c = 0; c < output.length; c++) output[c][i] = (input[c] || input[0] || [])[i] * g || 0;
+    }
+    return true;
+  }
+});`;
+function useFastLimiter(clipIn) {
+  if (!audioCtx.audioWorklet || typeof AudioWorkletNode === 'undefined') return;
+  const url = URL.createObjectURL(new Blob([FAST_LIMITER], { type: 'text/javascript' }));
+  audioCtx.audioWorklet.addModule(url).then(() => {
+    const limiter = new AudioWorkletNode(audioCtx, 'fast-limiter', { outputChannelCount: [2] });
+    masterGainNode.connect(limiter).connect(clipIn);
+    masterLimiterNode.disconnect(clipIn);
+  }).catch(() => { /* stays on the compressor */ }).finally(() => URL.revokeObjectURL(url));
 }
 
 // Soft clipper (after the limiter): straight up to CLIP_LINEAR, then bending smoothly towards full scale, never past
@@ -657,16 +689,17 @@ function startSynthNote(noteNum, freq, now, velocity = null, key = noteNum) {
 
 // Sampled piano (Settings → Sound → Piano, and the Songs tab's Piano): the Salamander Grand Piano by Alexander Holm
 // (CC-BY 3.0), in samples/piano/ (tools/piano-samples.ps1), one recording every three semitones from A0 to C8
-// (C, D#, F#, A) in four velocity layers (Salamander's v4, v8, v12, v16: soft to hard, each with its own tone),
+// (C, D#, F#, A) in eight velocity layers (Salamander's v2, v4 … v16: soft to hard, each with its own tone),
 // cut to 10 s. Loaded on first use (loadPianoSamples), a few at a time, the layer for an unknown velocity first and
 // from middle C outwards; until a note has a recording startSampledPiano falls back to the synth above.
 // Each recording is stored at 32 kHz, with the silence before the attack trimmed (up to 30 ms: the keys answer
 // straight away) and its end faded out. The Piano popup (pianoSettings) sets how much is kept:
 // - stereo: both microphones; off keeps one microphone's channel (half the memory). They stood apart, so adding
 //   them up to mono would cancel some frequencies and sound hollow;
-// - layers: 4, 2 (v8, v16) or 1 (v12) velocity layers;
+// - layers: 1 to 8 velocity layers (a slider), spread from soft to hard (pianoLayerSet: 4 = v4, v8, v12, v16;
+//   2 = v8, v16; 1 = v12);
 // - length: how many seconds of each recording ring (the rest is cut, faded).
-// Full version on a desktop: stereo, 4 layers, 10 s (~250 MB); light version or a touch device: one channel,
+// Full version on a desktop: stereo, 8 layers, 10 s (~500 MB); light version or a touch device: one channel,
 // 2 layers, 6 s (~40 MB). Each saved apart (piano-settings-full / -light). A change reloads the recordings, the old
 // ones playing until the new ones are in.
 // The layers keep their recorded levels (soft ones are quieter). Each note plays the nearest recording (re-pitched by
@@ -677,20 +710,28 @@ function startSynthNote(noteNum, freq, now, velocity = null, key = noteNum) {
 // key's release noise plays softly (the damper landing, Salamander's rel1..rel88 as samples/piano/rel<midi>.mp3,
 // playPianoRelease; Piano popup → Key release, keyNoise), not when the key is struck again (stopPianoNote again).
 const PIANO_SAMPLE_NAMES = ['C', 'Ds', 'Fs', 'A'];
-const PIANO_LAYERS = [{ file: 'v4', at: 0.23 }, { file: 'v8', at: 0.48 }, { file: 'v12', at: 0.73 }, { file: 'v16', at: 0.98 }];
-const PIANO_LAYER_SETS = { 4: [0, 1, 2, 3], 2: [1, 3], 1: [2] };
+// Salamander's v2, v4 … v16: index i is v(2i + 2); `at` is the velocity (0..1) each layer was played at
+const PIANO_LAYERS = [2, 4, 6, 8, 10, 12, 14, 16].map(v => ({ file: 'v' + v, at: v / 16 - 0.02 }));
+const PIANO_LAYERS_MAX = PIANO_LAYERS.length;
+const pianoLayerSet = n => { // n layers spread from soft to hard, always with the hardest (v16); 1 layer = v12
+  n = Math.max(1, Math.min(PIANO_LAYERS_MAX, Math.round(n) || 4));
+  if (n === 1) return [5];
+  return [...Array(n)].map((_, i) => Math.round(PIANO_LAYERS_MAX * (i + 1) / n) - 1);
+};
 const PIANO_DEFAULT_VEL = 0.7; // mouse, computer keys, mic: no velocity
 const PIANO_RATE = 32000, PIANO_FADE = 1.5;
-const PIANO_DEFAULTS = { full: { stereo: true, layers: 4, length: 10, keyNoise: true, reverb: 0.5 }, light: { stereo: false, layers: 2, length: 6, keyNoise: true, reverb: 0.5 } };
+const PIANO_DEFAULTS = { full: { stereo: true, layers: 8, length: 10, keyNoise: true, reverb: 0.5 }, light: { stereo: false, layers: 2, length: 6, keyNoise: true, reverb: 0.5 } };
+const PIANO_SETTINGS_VER = 2; // 2: up to 8 layers; settings saved before keep everything but their layer count (was 4 at most)
 const pianoProfile = () => LITE || IS_TOUCH ? 'light' : 'full'; // LITE is set (start screen) before the samples load
 function pianoSettings() {
   const p = pianoProfile();
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('piano-settings-' + p)) || {}; } catch { /* storage unavailable */ }
+  if (saved.ver !== PIANO_SETTINGS_VER) delete saved.layers;
   return { ...PIANO_DEFAULTS[p], ...saved };
 }
 function setPianoSettings(values, reload = true) { // reload: the setting changes which recordings are loaded
-  try { localStorage.setItem('piano-settings-' + pianoProfile(), JSON.stringify({ ...pianoSettings(), ...values })); } catch { /* ignore */ }
+  try { localStorage.setItem('piano-settings-' + pianoProfile(), JSON.stringify({ ...pianoSettings(), ...values, ver: PIANO_SETTINGS_VER })); } catch { /* ignore */ }
   if (reload) reloadPianoSamples();
 }
 const pianoMemoryMB = s => Math.round(62 * s.layers * (s.stereo ? 1 : 0.5) * Math.min(1, s.length / 10)); // measured: 4 layers, stereo, 10 s ≈ 250 MB
@@ -700,15 +741,16 @@ let pianoSamplesLoading = null, pianoGen = 0;
 const pianoReleases = new Map(); // midi → AudioBuffer of the key's release noise (kept across settings changes)
 const PIANO_RELEASE_VOL = 0.03; // of a note's loudness: just a hint
 const pianoRelease = midi => midi >= 91 ? 1.2 : 0.25 + 0.75 * Math.max(0, 88 - midi) / 67; // s: ~1 s in the bass, 0.6 s at middle C
-const pianoLayerFor = (v, set = PIANO_LAYER_SETS[pianoSettings().layers] || PIANO_LAYER_SETS[4]) =>
+const pianoLayerFor = (v, set = pianoLayerSet(pianoSettings().layers)) =>
   set.reduce((best, i) => Math.abs(PIANO_LAYERS[i].at - v) < Math.abs(PIANO_LAYERS[best].at - v) ? i : best, set[0]);
 async function preparePianoSample(buf, { stereo, length }) { // → PIANO_RATE, starting at the attack, faded at the end
   const chans = [...Array(buf.numberOfChannels)].map((_, c) => buf.getChannelData(c));
-  let peak = 0;
-  for (const d of chans) for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+  let peak = 0; // the attack's peak: within the first half second (scanning all 10 s held up the keys while loading)
+  const scan = Math.min(chans[0].length, Math.round(buf.sampleRate * 0.5));
+  for (const d of chans) for (let i = 0; i < scan; i++) peak = Math.max(peak, Math.abs(d[i]));
   let onset = 0;
-  while (onset < chans[0].length && chans.every(d => Math.abs(d[onset]) < peak * 0.02)) onset++;
-  const start = Math.min(0.03, Math.max(0, onset / buf.sampleRate - 0.002)), dur = Math.min(length, buf.duration - start);
+  while (onset < scan && chans.every(d => Math.abs(d[onset]) < peak * 0.02)) onset++;
+  const start = Math.min(0.03, Math.max(0, onset / buf.sampleRate - 0.0005)), dur = Math.min(length, buf.duration - start); // sound from the first moment
   stereo = stereo && buf.numberOfChannels > 1;
   const off = new OfflineAudioContext(stereo ? 2 : 1, Math.ceil(dur * PIANO_RATE), PIANO_RATE);
   const src = off.createBufferSource(), fade = off.createGain();
@@ -724,7 +766,7 @@ async function preparePianoSample(buf, { stereo, length }) { // → PIANO_RATE, 
 function loadPianoSamples() {
   if (pianoSamplesLoading || !audioCtx) return pianoSamplesLoading;
   const settings = pianoSettings(), gen = pianoGen, into = pianoSamples;
-  const set = PIANO_LAYER_SETS[settings.layers] || PIANO_LAYER_SETS[4], first = pianoLayerFor(PIANO_DEFAULT_VEL, set);
+  const set = pianoLayerSet(settings.layers), first = pianoLayerFor(PIANO_DEFAULT_VEL, set);
   const layerOrder = [...set].sort((a, b) => Math.abs(a - first) - Math.abs(b - first));
   const notes = [], jobs = [];
   for (let midi = 21; midi <= 108; midi += 3) notes.push(midi);
@@ -981,7 +1023,15 @@ function playPianoRelease(midi, v, now) { // the damper landing on the strings a
     r.dataset.key = key;
     return r;
   };
-  const layersRow = choiceRow('Layers', 'layers', [[1, '1'], [2, '2'], [4, '4']], 'Velocity layers: recordings of soft to hard playing, each with its own tone. More = more natural touch, more memory');
+  const layersRow = document.createElement('label'); // a slider: the count shows while dragging, the recordings reload on release
+  layersRow.className = 'synth-row'; layersRow.title = 'Velocity layers: recordings of soft to hard playing, each with its own tone. More = more natural touch, more memory';
+  layersRow.innerHTML = `<span>Layers</span><input type="range" min="1" max="${PIANO_LAYERS_MAX}" step="1"><output class="piano-layers-value"></output>`;
+  const layersInput = layersRow.querySelector('input'), layersValue = layersRow.querySelector('output');
+  layersInput.addEventListener('input', () => {
+    layersValue.textContent = layersInput.value;
+    mem.textContent = memText({ ...pianoSettings(), layers: +layersInput.value });
+  });
+  layersInput.addEventListener('change', () => { setPianoSettings({ layers: +layersInput.value }); refreshPiano(); });
   const lengthRow = choiceRow('Length', 'length', [[4, '4 s'], [6, '6 s'], [10, '10 s']], 'How long a held note rings before it fades out. Longer = more memory');
   const mem = document.createElement('p');
   mem.className = 'piano-mem';
@@ -1002,9 +1052,11 @@ function playPianoRelease(midi, v, now) { // the damper landing on the strings a
     stereoInput.checked = s.stereo;
     keyNoiseInput.checked = s.keyNoise;
     reverbInput.value = s.reverb;
-    [layersRow, lengthRow].forEach(r => r.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.value === s[r.dataset.key]))));
-    mem.textContent = `≈ ${pianoMemoryMB(s)} MB of memory` + (pianoProfile() === 'light' ? ' (light / mobile settings)' : '');
+    layersInput.value = s.layers; layersValue.textContent = s.layers;
+    lengthRow.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.value === s.length)));
+    mem.textContent = memText(s);
   }
+  function memText(s) { return `≈ ${pianoMemoryMB(s)} MB of memory` + (pianoProfile() === 'light' ? ' (light / mobile settings)' : ''); }
   const positionPiano = () => {
     const s = pSummary.getBoundingClientRect(), p = pItems.getBoundingClientRect();
     let top = s.bottom + 4;

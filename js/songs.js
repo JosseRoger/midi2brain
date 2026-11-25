@@ -225,6 +225,14 @@ const songApp = (() => {
     if (P.loop && !P.guide && (beat < P.loop.start - 1e-6 || beat >= P.loop.end - 1e-6)) clearLoop();
     seek(beat);
   }
+  // a jump by the MIDI scroll controls: scrub there, the falling notes sliding from where they are shown now
+  function seekGlide(beat) {
+    beat = Math.max(0, Math.min(P.song.length - 1, beat));
+    if (Math.abs(beat - P.beat) < 1e-6) return;
+    const from = P.beat + viewOffset();
+    scrubTo(beat);
+    startGlide(from);
+  }
   const outsideLoop = () => P.loop && (P.beat < P.loop.start - 1e-6 || P.beat >= P.loop.end - 1e-6);
 
   // Gliding (practice routine, and restarting): a jump to another spot slides the falling notes there instead of cutting, forwards
@@ -1695,6 +1703,21 @@ const songApp = (() => {
     startRestart() {
       if (!P.song || !practiceOpen()) return false;
       if (P.playing) restart(); else { centerRoll(); play(); }
+      return true;
+    },
+    // the MIDI scroll knob and bar back / forward buttons (Settings, js/midi.js): like scrubbing, the song pauses
+    // and the falling notes slide to the start of a bar. The knob spans the song (0 = bar 1, 1 = the last bar);
+    // back goes to the start of this bar, or the bar before when already there.
+    seekFraction(f) {
+      if (!P.song || !practiceOpen()) return false;
+      const bar = Math.round(Math.max(0, Math.min(1, f)) * (P.song.bars.length - 1));
+      seekGlide(bar * P.song.barLen);
+      return true;
+    },
+    seekBar(dir) {
+      if (!P.song || !practiceOpen()) return false;
+      const start = barStartOf(P.beat);
+      seekGlide(dir < 0 ? (P.beat > start + 1e-3 ? start : start - P.song.barLen) : start + P.song.barLen);
       return true;
     },
     hide() { pause(); stopPreview(); stopExtract(); },

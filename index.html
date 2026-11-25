@@ -62,7 +62,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700;12..96,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./styles.css?v=79">
+<link rel="stylesheet" href="./styles.css?v=80">
 <link rel="stylesheet" href="./theme.css?v=37">
 <link rel="stylesheet" href="./songs.css?v=13">
 <link rel="stylesheet" href="./routine.css?v=2">
@@ -139,7 +139,7 @@
       <div class="synth-buttons"><button type="button" class="action-btn" id="bg-random">Randomise</button><button type="button" class="action-btn" id="bg-reset">Reset</button></div>
     </div>
   </div>
-  <!-- a MIDI slider / knob that sets the volume, and a key / button that starts and restarts the song (js/midi.js) -->
+  <!-- MIDI sliders / knobs (volume, scroll through the song) and keys / buttons (start / restart, bar back / forward) (js/midi.js) -->
   <div class="section" id="sec-midi-controls">
     <div class="section-head"><span>MIDI controls</span></div>
     <div class="midi-learn-row">
@@ -154,6 +154,23 @@
       <div class="synth-buttons"><button type="button" class="action-btn" id="song-midi-btn-learn" aria-pressed="false">Set</button><button type="button" class="action-btn" id="song-midi-btn-clear">Clear</button></div>
     </div>
     <p class="bar-note">Press Set, then a key or button on your MIDI device. In the Songs tab: stopped, it starts the song; playing, it goes back to the start. Either way the falling notes come into view.</p>
+    <div class="midi-learn-row">
+      <span class="midi-learn-label">Scroll knob</span>
+      <span id="midi-scroll-name" class="midi-learn-name">None</span>
+      <div class="synth-buttons"><button type="button" class="action-btn midi-learn-set" id="midi-scroll-learn" aria-pressed="false">Set</button><button type="button" class="action-btn" id="midi-scroll-clear">Clear</button></div>
+    </div>
+    <p class="bar-note">Press Set, then turn a slider or knob: in the Songs tab it moves through the song, bar by bar, from the first bar to the last.</p>
+    <div class="midi-learn-row">
+      <span class="midi-learn-label">Bar back</span>
+      <span id="song-midi-back-name" class="midi-learn-name">None</span>
+      <div class="synth-buttons"><button type="button" class="action-btn midi-learn-set" id="song-midi-back-learn" aria-pressed="false">Set</button><button type="button" class="action-btn" id="song-midi-back-clear">Clear</button></div>
+    </div>
+    <div class="midi-learn-row">
+      <span class="midi-learn-label">Bar forward</span>
+      <span id="song-midi-fwd-name" class="midi-learn-name">None</span>
+      <div class="synth-buttons"><button type="button" class="action-btn midi-learn-set" id="song-midi-fwd-learn" aria-pressed="false">Set</button><button type="button" class="action-btn" id="song-midi-fwd-clear">Clear</button></div>
+    </div>
+    <p class="bar-note">Press Set, then a key or button: in the Songs tab it steps one bar back (to the start of this bar first) or forward. Like scrolling the falling notes, the song pauses.</p>
   </div>
 </div>
 
@@ -764,7 +781,7 @@
 <!-- Load order matters: files share top-level variables; see CLAUDE.md -->
 <script defer src="./js/ambient.js?v=33"></script>
 <script defer src="./js/core.js?v=80"></script>
-<script defer src="./js/audio.js?v=101"></script>
+<script defer src="./js/audio.js?v=106"></script>
 <script defer src="./js/info.js?v=74"></script>
 <script defer src="./js/chords.js?v=75"></script>
 <script defer src="./js/octave.js?v=73"></script>
@@ -786,10 +803,10 @@
 <script defer src="./songs/happy-farmer.js?v=1"></script>
 <script defer src="./songs/moonlight-sonata.js?v=1"></script>
 <script defer src="./songs/clair-de-lune.js?v=1"></script>
-<script defer src="./js/songs.js?v=39"></script>
+<script defer src="./js/songs.js?v=40"></script>
 <script defer src="./js/routine.js?v=23"></script>
 <script defer src="./js/tabs.js?v=78"></script>
-<script defer src="./js/midi.js?v=78"></script>
+<script defer src="./js/midi.js?v=79"></script>
 <script defer src="./js/settings.js?v=3"></script>
 <script defer src="./js/main.js?v=73"></script>
 </body>
