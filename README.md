@@ -43,6 +43,7 @@ The public version includes public-domain pieces only:
 - J. S. Bach: Prelude in C major
 - Ludwig van Beethoven: Für Elise
 - Erik Satie: Gnossienne No. 1
+- Erik Satie: Gymnopédie No. 1
 - Frédéric Chopin: Waltz in A minor
 - Ludwig van Beethoven: Moonlight Sonata, 1st movement
 - Claude Debussy: Clair de lune
